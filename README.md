@@ -2,10 +2,10 @@
 
 matenOS 是一个从零实现的 32 位 x86 裸机操作系统。它不依赖 Linux、Windows、GRUB 或任何现成内核，而是由 512 字节的 BIOS 引导扇区把 C 内核读入内存，切换到 32 位保护模式，然后运行自带的中断、驱动、图形界面和应用程序。
 
-系统启动后先显示 `hello,matenOS!`，随后进入 640×480×32 位色的图形桌面（UI 以 640×480 逻辑分辨率绘制，再 2× 放大）。桌面提供计算器、计时器、画图、记事本、文件管理器、机器码工作室、扫雷、贪吃蛇、设置、纸牌和蜘蛛纸牌二十二个应用（桌面分两页）。
+系统启动后先显示 `hello,matenOS!`，随后进入 640×480 的 VBE 图形桌面（自动适配 16/24/32 bpp 线性帧缓冲）。桌面采用底部任务栏布局：左侧是“开始”方块（切换两页图标），中间固定六个常用应用，右侧显示网络同步后的时间，旁边有一个红色 `OFF` 关机按钮。桌面提供计算器、计时器、画图、记事本、文件管理器、机器码工作室、扫雷、贪吃蛇、设置、纸牌、蜘蛛纸牌等二十二个应用，分两页显示。
 
 
-![matenOS 启动画面](docs/boot.png)
+![matenOS 图形桌面](docs/desktop.png)
 
 ## 一、项目定位
 
@@ -16,7 +16,7 @@ matenOS 是一个从零实现的 32 位 x86 裸机操作系统。它不依赖 Li
 - 自己写 C 内核入口，清 BSS、设栈、调 `kmain`
 - 自己写 IDT、异常入口、PIC、PIT、键盘和鼠标驱动
 - 自己写 VBE 图形初始化、帧缓冲绘制、字体渲染和窗口管理
-- 自己写 RAM 文件系统、文本编辑器、画图程序和两个小游戏
+- 自己写 ATA PIO 持久化文件系统、文本编辑器、画图程序和两个小游戏
 - 自己写一个 x86 机器码子集解释器，让用户输入十六进制字节并运行
 
 它适合用来学习操作系统启动流程、保护模式、中断控制器、PS/2 设备、VBE 图形和简单的文件系统设计。代码量不大，但每一层都能对应到真实硬件或真实协议，而不是纯应用层模拟。
@@ -28,50 +28,46 @@ matenOS 是一个从零实现的 32 位 x86 裸机操作系统。它不依赖 Li
 在 Windows 下直接双击：
 
 ```text
-启动matenOS.bat
+启动.bat
 ```
 
-脚本会做四件事：
+脚本会做三件事：
 
 1. 切换到脚本所在目录，避免相对路径错误
-2. 在 `C:\Program Files\qemu`、`C:\Program Files (x86)\qemu` 和 `PATH` 中查找 `qemu-system-i386.exe`
-3. 如果 `build\matenos.img` 不存在，自动调用 `build.ps1` 构建
-4. 用 32 MB 内存、`-vga std` 和软盘启动方式启动 QEMU
+2. 调用 `build.ps1` 编译内核、汇编引导扇区并生成 `build\matenos.img`
+3. 在 `C:\Program Files\qemu`、`C:\Program Files (x86)\qemu` 和 `PATH` 中查找 `qemu-system-i386.exe`，用 32 MB 内存、`-vga std`、软盘启动、4 MB ATA 数据盘、`-nic user,model=rtl8139` 和 `-full-screen` 启动 QEMU，同时把 COM1 写到 `build\serial.log`
 
 如果 QEMU 没有安装，脚本会给出提示并暂停，不会一闪而过。
 
-### 2.2 PowerShell 启动
+`启动.bat` 默认全屏启动，QEMU 会把 640×480 画面缩放到当前显示器，任务栏仍然保留在屏幕底部。按 `Ctrl+Alt+F` 可以在全屏和窗口之间切换；全屏时按 `Ctrl+Alt+G` 释放鼠标，再按一次或点击画面重新抓取。4:3 的客户机画面在 16:9 显示器上会被横向拉伸，这是 QEMU 的全屏缩放行为，客户机内部仍然是 640×480。
+
+### 2.2 PowerShell 构建并启动
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\run.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+& 'C:\Program Files\qemu\qemu-system-i386.exe' `
+  -fda .\build\matenos.img `
+  -hda .\build\matenos-data.img `
+  -m 32 `
+  -boot a `
+  -vga std `
+  -display gtk,zoom-to-fit=on,grab-on-hover=on `
+  -full-screen `
+  -nic user,model=rtl8139
 ```
 
-启动光盘版：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\run.ps1 -Iso
-```
+当前构建生成 1.44 MB 软盘镜像 `build\matenos.img` 和 4 MB 持久化数据盘 `build\matenos-data.img`，不再生成 ISO。
 
 ### 2.3 直接调用 QEMU
-
-软盘镜像：
 
 ```powershell
 & 'C:\Program Files\qemu\qemu-system-i386.exe' `
   -fda .\build\matenos.img `
+  -hda .\build\matenos-data.img `
   -m 32 `
   -boot a `
-  -vga std
-```
-
-ISO：
-
-```powershell
-& 'C:\Program Files\qemu\qemu-system-i386.exe' `
-  -cdrom .\build\matenos.iso `
-  -m 32 `
-  -boot d `
-  -vga std
+  -vga std `
+  -nic user,model=rtl8139
 ```
 
 ### 2.4 串口日志
@@ -81,9 +77,13 @@ ISO：
 ```text
 matenOS 0.1 booting
 [ ok ] GUI initialized
+net: RTL8139 io=C000 mac=52:54:00:12:34:56
+net: ARP reply 10.0.2.2 mac=52:55:0A:00:02:02
+net: ping 3/3
+net: SNTP UTC=2026-12-07 14:15:03 CST=2026-12-07 22:15:03
 ```
 
-如果连第一行都没有，说明问题在引导扇区、磁盘读取或保护模式切换；如果能进入 GUI，日志通常会停在 `GUI initialized`。
+如果连第一行都没有，说明问题在引导扇区、磁盘读取或保护模式切换；如果能进入 GUI，但没有 `net:` 行，说明 PCI 没找到 RTL8139，检查启动参数里是否有 `-nic user,model=rtl8139`。
 
 ### 2.5 鼠标抓取
 
@@ -91,14 +91,17 @@ QEMU 默认使用相对坐标 PS/2 鼠标。窗口刚打开时，先点击一下
 
 ## 三、桌面与操作方式
 
-桌面采用单窗口模态设计：一次只打开一个应用，关闭后回到图标桌面。这样在 640×480 逻辑分辨率下，应用可以获得足够大的内容区域，同时避免复杂的多窗口重叠管理。
+桌面采用底部任务栏 + 单窗口模态：一次只打开一个应用，关闭后回到图标桌面；按住标题栏可以拖动窗口，位置被限制在任务栏上方。这样在 640×480 分辨率下，应用仍能获得足够大的内容区域，也避免复杂的多窗口层叠管理。
 
 - 鼠标移动到图标上，左键单击打开
 - 窗口右上角的 `x` 或键盘 `Esc` 关闭应用
-- 顶部只有标题栏，不显示时间（时钟应用已经移除，计时器保留）
-- 底部提示当前操作方式
+- 点击任务栏左侧的“开始”方块切换两页图标，或按 `[` / `]`
+- 任务栏中间固定 Calc、Files、Notes、Paint、Settings、Code 六个快捷图标
+- 任务栏右侧显示 `HH:MM`；启动时 SNTP 同步成功后显示 UTC+8 时间，失败则显示 `--:--`
+- 时间左侧的红色 `OFF` 按钮会先刷新 ATA 数据盘，再向 QEMU/Bochs/VirtualBox 的 ACPI S5 端口发关机请求；如果固件不支持 ACPI 关机，则安全停机而不是重启
+- 桌面底部不再显示操作提示，页面提示只在图标页显示
 
-二十二个图标分两页：
+二十三个图标分两页：
 
 | 页 | 图标 | 说明 |
 | --- | --- | --- |
@@ -176,7 +179,7 @@ QEMU 默认使用相对坐标 PS/2 鼠标。窗口刚打开时，先点击一下
 
 ### 4.4 记事本
 
-记事本用于编辑 RAM 文件系统中的文本文件。它支持：
+记事本用于编辑文件系统中的文本文件。它支持：
 
 - 可打印字符输入
 - 回车换行
@@ -192,8 +195,8 @@ QEMU 默认使用相对坐标 PS/2 鼠标。窗口刚打开时，先点击一下
 
 文件管理器有两个卷：
 
-- `SYSTEM`：系统卷，用于放 readme、notes 等文件
-- `DISC`：光盘卷，用于演示光盘读写
+- `SYSTEM`：系统卷，保存到 ATA 数据盘，重启后保留
+- `DISC`：内存卷，用于演示切换卷和读写操作，重启后恢复初始内容
 
 两个卷都支持：
 
@@ -203,7 +206,7 @@ QEMU 默认使用相对坐标 PS/2 鼠标。窗口刚打开时，先点击一下
 - 删除文件
 - `Move >` 移动到另一个卷
 
-文件系统的实现是纯内存的：
+文件系统在内存中维护目录和数据，再把 `SYSTEM` 卷同步到 ATA 数据盘：
 
 ```c
 #define FS_VOLUMES   2
@@ -213,6 +216,14 @@ QEMU 默认使用相对坐标 PS/2 鼠标。窗口刚打开时，先点击一下
 ```
 
 每个卷最多 12 个文件，每个文件最多 2 KB 数据，文件名最长 19 个字符。删除文件时把后面的目录项前移，保持数组紧凑。移动文件时先复制到目标卷，确认复制成功后再删除源文件，避免目标卷满时把源文件弄丢。
+
+ATA 数据盘的布局是：
+
+- LBA 0：超级块，`MATENFS1` 魔数、版本号、文件数量
+- LBA 1：12 个固定目录项，每项为 `name[20] + size(u32)`
+- LBA 2 起：每个文件固定占 4 个扇区（2048 字节）
+
+`fs_write()`、`fs_create()`、`fs_delete()` 和写入 `SYSTEM` 的 `fs_copy()` 完成后都会调用 ATA PIO 同步；`DISC` 卷只改内存。没有挂载数据盘时，文件系统自动退回纯 RAM 模式，系统仍然可以启动和使用。
 
 
 ### 4.6 机器码工作室
@@ -335,7 +346,7 @@ F4
 - 完成 8 组即胜利
 - 顶部 New 重新发牌
 
-## 五、文件系统与“光盘”的边界
+## 五、文件系统、ATA 持久化与“光盘”的边界
 
 很多初学者会问：既然文件管理器里有 `DISC`，是不是真的在读光盘、写光盘？
 
@@ -348,14 +359,14 @@ F4
 - UDF 或 ISO9660 的可写扩展
 - 对光盘会话、轨道、lead-in/lead-out 的处理
 
-当前内核没有实现 ATAPI 驱动，也没有实现 ISO9660/UDF 写入，因此 `DISC` 被实现成一个 **RAM 可写镜像**，用来完整演示文件管理器的交互：
+`SYSTEM` 已经通过 ATA PIO 持久化到 `build\matenos-data.img`，但当前内核没有实现 ATAPI 驱动，也没有实现 ISO9660/UDF 写入，因此 `DISC` 被实现成一个 **RAM 可写镜像**，用来完整演示文件管理器的交互：
 
 - 可以浏览“光盘”里的文件
 - 可以把系统卷的文件移动过去
 - 可以删除、修改光盘卷里的文件
 - 重启后内容恢复初始状态
 
-这是一种诚实的取舍：在没有网络栈、没有 ATAPI、没有持久化块设备的阶段，先把文件管理器的交互和文件系统 API 做对，比伪造一个“能刻盘”的按钮更有意义。
+这是一种诚实的取舍：ATA PIO 已经让系统卷具备真正的持久化能力，但真实光盘仍需要 ATAPI/ISO9660/UDF 这一整套命令和文件系统；先把 `DISC` 的交互和文件系统 API 做对，比伪造一个“能刻盘”的按钮更有意义。
 
 如果以后要接真实光盘，合理的路线是：
 
@@ -371,7 +382,7 @@ F4
 - Dev-C++ 自带的 TDM-GCC 4.9.2（`gcc.exe`、`as.exe`、`ld.exe`、`objcopy.exe`）
 - NASM 3.02（`nasm.exe`）
 - Windows PowerShell 5.1
-- 可选：VMware Workstation 自带的 `mkisofs.exe`，用于生成 ISO
+- QEMU 4.2（`qemu-system-i386.exe`），运行镜像时需要
 
 脚本会自动在以下位置查找：
 
@@ -395,8 +406,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 3. 用 `ld -m i386pe -T kernel.ld` 链接成 PE，再由 `objcopy -O binary --only-section=.text` 转成扁平二进制
 4. 计算内核占用的扇区数
 5. 用 NASM 汇编引导扇区，`-D KERNEL_SECTORS=<n>` 把扇区数打进引导代码
-6. 拼出 1.44 MB 软盘镜像
-7. 如果找到 `mkisofs`，生成 El Torito ISO
+6. 拼出 1.44 MB 软盘镜像并校验引导签名
 
 关键编译选项：
 
@@ -404,7 +414,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 -m32 -ffreestanding -fno-builtin -fno-leading-underscore
 -fno-stack-protector -fno-pic -fno-asynchronous-unwind-tables
 -fno-common -mno-sse -mno-mmx -mno-80387
--mpreferred-stack-boundary=2 -O2
+-mpreferred-stack-boundary=2 -Os
 ```
 
 `-fno-leading-underscore` 很关键：MinGW 默认会给 C 符号加前导下划线，而汇编里的 `isr0`、`idt_load`、`kmain` 没有下划线。加上这个选项后，C 和汇编才能正确链接。
@@ -414,7 +424,6 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 | 文件 | 说明 |
 | --- | --- |
 | `build\matenos.img` | 1.44 MB 软盘镜像 |
-| `build\matenos.iso` | El Torito 启动 ISO |
 | `build\boot.bin` | 512 字节引导扇区 |
 | `build\boot.lst` | NASM 汇编清单 |
 | `build\kernel.bin` | 内核扁平二进制 |
@@ -435,9 +444,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-**内核超过 64 KB**
+**内核大小与内存上限**
 
-当前内核约 34 KB。如果继续增加功能，注意引导扇区用 `ES:BX` 把内核读到 `0x10000`，最多只能覆盖 64 KB。超过后需要把加载地址改到 `0x20000` 或更高，并同步修改链接脚本和跳转地址。
+当前内核约 63 KB，加载地址是 `0x20000`。引导扇区逐扇区读取内核，每读满 64 KiB 就自动把 `ES` 增加 `0x1000`，因此不再受单个 `ES:BX` 窗口的 64 KB 限制。
+
+真正的上限由内存布局决定：内核镜像和 `.bss` 都必须结束在 `0x200000` 的图形后台缓冲区之前。`build.ps1` 会检查内核文件大小、扇区数以及 `kernel.map` 中的 `__bss_end`；引导扇区在读取前也会比较 `KERNEL_SECTORS` 与 `MAX_KERNEL_SECTORS`，超限时显示 `load error`，而不是静默覆盖内存。
 
 ## 七、启动流程
 
@@ -454,13 +465,13 @@ BIOS 完成自检后，如果从软盘启动，会把第一个扇区（512 字�
 1. `cli`、清方向标志、设置段寄存器和栈
 2. 保存 BIOS 传来的启动盘号
 3. 复位磁盘
-4. 用 CHS 逐扇区读取内核到 `0x1000:0000`（物理 `0x10000`）
+4. 用 CHS 逐扇区读取内核到 `0x2000:0000`（物理 `0x20000`）；每读满 64 KiB 自动把 `ES` 增加 `0x1000`
 5. 通过端口 `0x92` 打开 A20
 6. 调用 BIOS `INT 10h AX=1130h BH=03h` 取得 8×8 字体，复制到 `0x8000`
-7. 用 Bochs VBE 端口 `0x1CE/0x1CF` 设置 640×480×32 线性帧缓冲
+7. 用 BIOS 标准 VBE 接口（`INT 10h` 的 `4F00/4F01/4F02`）枚举并设置 640×480 线性帧缓冲模式（16/24/32 bpp）
 8. 加载 GDT
 9. 置 `CR0.PE`，远跳进入 32 位保护模式
-10. 设置数据段和栈 `0x700000`，跳到 `0x10000`
+10. 设置数据段和栈 `0x700000`，跳到 `0x20000`
 
 磁盘读取使用 18 扇区/道、2 磁头、80 柱面的 1.44 MB 几何。代码里有一个容易忽略的细节：计算 CHS 时先用 `div` 得到扇区号存到 `BL`，再用 `div` 求柱面和磁头，最后把 `BL` 恢复回 `CL`。如果直接覆盖 `CL`，所有读取都会变成同一个扇区，内核只会加载第一扇区。
 
@@ -499,13 +510,12 @@ BIOS 完成自检后，如果从软盘启动，会把第一个扇区（512 字�
 | --- | --- |
 | `0x00007C00` | 引导扇区 |
 | `0x00008000` | BIOS 8×8 字体（2048 字节） |
-| `0x00010000` | 内核代码、只读数据和已初始化数据 |
-| `0x00012xxx` | 内核 `.bss`（具体地址由链接器决定） |
+| `0x00020000` | 内核代码、只读数据、已初始化数据和 `.bss`（按链接顺序） |
 | `0x00200000` | 图形后台缓冲区（640×480×4 = 1,228,800 字节） |
 | `0x00700000` | 内核栈顶，向下增长 |
-| `0x00FD000000` | Bochs/QEMU VBE 线性帧缓冲 |
+| `0x00FD000000` | VBE 线性帧缓冲（地址由 BIOS 返回；QEMU `-vga std` 通常在此） |
 
-后台缓冲区放在 `0x200000`，而不是放进 `.bss`，是为了避免 1.2 MB 的 BSS 把内核数据段推过 640 KB 传统内存边界，也避免与 VGA/ROM 空洞重叠。栈放在 `0x700000`，离后台缓冲区和内核都很远。
+后台缓冲区放在 `0x200000`，而不是放进 `.bss`，是为了避免 1.2 MB 的 BSS 把内核数据段推过 640 KB 传统内存边界，也避免与 VGA/ROM 空洞重叠。内核加载地址选在 `0x20000`，内核镜像和 `.bss` 都必须结束在 `0x200000` 之前；构建脚本会检查 `__bss_end`，避免缓冲区覆盖内核数据。栈放在 `0x700000`，离后台缓冲区和内核都很远。
 
 这些地址只在“无分页、平坦模型”下成立。如果以后开启分页，必须建立恒等映射或做虚拟地址到物理地址的转换，DMA 缓冲区也要使用物理地址。
 
@@ -580,16 +590,17 @@ PIT 通道 0 设置为模式 3，分频值：
 
 ### 9.7 图形
 
-图形使用 VBE 线性帧缓冲，物理模式 640×480×32，UI 逻辑分辨率 640×480，像素格式 `0x00RRGGBB`。后台缓冲区仍然只有 640×480×4 字节；`gfx_blit` 在输出时把每个逻辑像素放大成 2×2 物理像素，得到 640×480 的 4:3 画面，再居中放进 640×480 的 16:9 帧缓冲，左右各留 320 像素黑边。这样 QEMU 全屏到 16:9 显示器时只做等比缩放，不会把 UI 拉长或压扁。初始化通过 Bochs VBE 的 dispi 端口完成：
+图形使用 VBE 线性帧缓冲，引导扇区通过标准 BIOS VBE 接口枚举 640×480 模式，接受 16/24/32 bpp（优先使用 BIOS 列表中的第一个可用模式），把宽度、高度、bpp、pitch 和 LFB 地址写入 `0x5100` 附近，内核再据此初始化。UI 逻辑分辨率固定 640×480，像素格式为 `0x00RRGGBB`；后台缓冲区是 640×480×4 字节。`gfx_blit` 对 32 bpp 直接按行复制，对 24 bpp 按 BGR 写入，对 16 bpp 转换为 RGB565；逻辑像素与物理像素 1:1 对应。QEMU 窗口全屏到更大的显示器时由 QEMU 自己缩放，客户机内部始终保持 4:3。
 
-- 索引 `0x01`：X 分辨率
-- `0x02`：Y 分辨率
-- `0x03`：bpp
-- `0x04`：enable
-- `0x06`：虚拟宽度
-- `0x08`/`0x09`：X/Y 偏移
+VBE 查询步骤：
 
-设置完后，`0xFD000000` 是帧缓冲起始地址。绘制并不直接写显存，而是先写 `0x200000` 的后台缓冲区，最后 `gfx_blit()` 按行复制到显存。这样可以避免绘制过程中的撕裂，也让鼠标光标和窗口重绘逻辑更简单。
+- `AX=4F00`，`ES:DI=0x5200`：取得 VBE 控制器信息和模式列表指针
+- `AX=4F01`，`CX=mode`，`ES:DI=0x5400`：逐一读取模式信息
+- 筛选条件：支持图形模式与线性帧缓冲、640×480、bpp 为 16/24/32
+- `AX=4F02`，`BX=mode|0x4000`：设置线性帧缓冲模式
+- 帧缓冲地址来自模式信息的 `PhysBasePtr`（不同显卡不同，不再写死 `0xFD000000`）
+
+绘制并不直接写显存，而是先写 `0x200000` 的后台缓冲区，最后 `gfx_blit()` 按行转换并复制到显存。这样可以避免绘制过程中的撕裂，也让鼠标光标和窗口重绘逻辑更简单。引导扇区不再直接操作 Bochs 的 `0x1CE/0x1CF` 端口，因此真实支持 VBE 2.0+ 的老显卡和 QEMU/Bochs 使用同一条路径。
 
 字体来自 BIOS 的 8×8 字模。引导阶段调用 `INT 10h AX=1130h BH=03h`，把 2048 字节复制到 `0x8000`，内核用 `font[(uint8_t)c * 8 + row]` 取字模，按位展开成像素。
 
@@ -606,7 +617,40 @@ GUI 是一个事件驱动循环：
 7. 如果 dirty，重绘整个桌面/窗口并 blit
 8. `hlt` 等待下一次中断
 
-因为没有窗口拖动和多窗口，命中测试很简单：先判断关闭按钮，再判断当前应用的控件。所有应用共享一个 560×388 的模态窗口，内容区为 536×338。
+窗口仍是单窗口模态，但已经支持标题栏拖动：命中测试先看任务栏（包括关机按钮），再看关闭按钮和标题栏，最后才是当前应用的控件。所有应用共享一个 560×388 的窗口，内容区为 536×338；窗口纵向限制在任务栏上方，避免盖住时间。
+
+### 网络子系统（链路层、TCP/IP 与 SNTP）
+
+网络部分从最小可验证的链路开始，一层一层往上加。当前已经能从 PCI 找到网卡、发 ARP、ping 通网关、通过 SNTP 同步时间，并保留 DNS 查询、TCP 连接和 HTTP GET 的底层实现；桌面只使用 SNTP 时间同步，不再提供浏览器界面。
+
+- **PCI 枚举**：通过 `0xCF8/0xCFC` 配置空间遍历总线，查找厂商 `0x10EC`、设备 `0x8139` 的 Realtek RTL8139 网卡。
+- **IO BAR**：读取 BAR0，确认是 IO 空间而不是 MMIO；QEMU 下通常是 `0xC000`。随后打开 PCI 命令寄存器的 IO Space 和 Bus Master 位。
+- **复位与 MAC**：向 `CR` 写 `0x10` 复位，等待复位位清零；从 `IDR0..IDR5` 读出 6 字节 MAC。
+- **收发环**：RX 缓冲放在 `0x400000`（8 KB），TX 缓冲放在 `0x410000`；设置 `RBSTART`、`RCR`（含 WRAP）、`IMR`、`CR`，当前只用轮询，不占用 PCI 中断。
+- **ARP 缓存**：最多 4 条 `IP → MAC` 记录；启动时解析网关 `10.0.2.2`，收到 ARP request 也会回 reply。
+- **IPv4 / ICMP**：实现 IPv4 头、首部校验和、ICMP echo request/reply；启动时向网关 ping 3 次。
+- **UDP / SNTP**：实现 UDP 发送与接收，向 `162.159.200.1:123` 发 SNTP 请求，解析 48 字节回复里的 transmit timestamp，换算成 Unix 时间和 UTC+8。
+- **UDP / DNS**：向 QEMU 的 DNS 代理 `10.0.2.3:53` 查询 A 记录，支持压缩名字指针，从 answer 中取第一个 IPv4。
+- **TCP**：实现 20 字节头、伪首部校验和、SYN/SYN-ACK/ACK 握手、数据发送与 ACK、按序接收、重复段裁剪和 FIN；窗口固定 8192，接收缓冲 16 KB。
+- **HTTP（保留接口）**：`net_http_get` 仍能先 DNS、再 TCP，发送 `GET path HTTP/1.0`、`Host`、`Connection: close`，等待 FIN 后跳过响应头；该接口目前没有界面调用。
+
+TCP 的一个关键细节是路由：本地 `/24` 内的目标直接查 ARP，外网目标必须先解析网关 MAC，否则 SYN 会发给一个不存在的 MAC。协议栈曾用 `example.com` 验证 DNS、三次握手和 587 字节 HTTP 正文；浏览器界面移除后，这段代码仍保留，但桌面不再调用。
+
+串口输出示例：
+
+```text
+net: RTL8139 io=C000 mac=52:54:00:12:34:56
+net: ARP reply 10.0.2.2 mac=52:55:0A:00:02:02
+net: ICMP reply from 10.0.2.2 seq=1
+net: ping 3/3
+net: SNTP UTC=2026-12-07 14:15:03 CST=2026-12-07 22:15:03
+net: DNS 172.66.147.243
+net: HTTP status bytes=901
+```
+
+QEMU 使用 `-nic user,model=rtl8139`，用户态网络默认网段是 `10.0.2.0/24`。没有网卡时只打印 `net: no RTL8139`，不会影响图形桌面启动。SNTP 依赖外网 UDP 123，网络不通时会打印 `net: SNTP timeout`，同样不影响启动。
+
+当前时间同步已经接到桌面：`net_time_epoch()` 返回同步后的 Unix 秒数，并用 PIT tick 继续走时，任务栏右侧以 UTC+8 显示 `HH:MM`。同步失败时显示 `--:--`，不影响启动。时间还没有写入 RTC，重启后会重新同步；IP、网关、NTP 服务器仍是写死的静态配置，还没有 DHCP；TCP 只支持单个客户端连接、固定 16 KB 接收缓冲，HTTP 接口只支持 HTTP/1.0 的 GET 和纯文本，不支持 HTTPS、重定向、图片、Cookie 或 POST。Host 也不能主动连进 Guest。下一阶段可以补 DHCP、把时间写回 RTC。
 
 ## 十、源码结构
 
@@ -630,18 +674,21 @@ matenOS/
 │  ├─ zh.c/.h           ASCII 后备渲染
 │  ├─ moreapps.c/.h     Fonts/Convert/Dice/Random/Stopwatch
 │  ├─ arcade.c/.h       TicTacToe/Memory/2048/Breakout/Life/Maze
-│  ├─ fs.c/.h           RAM 文件系统
+│  ├─ ata.c/.h          ATA PIO 块设备驱动（主通道主盘）
+│  ├─ fs.c/.h           内存文件系统 + SYSTEM 卷 ATA 持久化
 │  ├─ prog.c/.h         机器码工作室界面
 │  ├─ vm.c/.h           x86 机器码子集解释器
 │  ├─ panic.c/.h        异常处理
 │  ├─ string.c/.h       memset/memcpy/strcmp 等
 │  ├─ serial.c/.h       COM1
+│  ├─ pci.c/.h          PCI 配置空间枚举
+│  ├─ net.c/.h          RTL8139、ARP、IPv4/ICMP、UDP/SNTP/DNS、TCP、HTTP 接口
+│  ├─ power.c/.h        ACPI S5 关机与安全停机后备
 │  ├─ io.h              in/out 与 cli/sti/hlt
 │  └─ kernel.ld         链接脚本
 ├─ docs/                运行截图
 ├─ build.ps1            构建
-├─ run.ps1              QEMU 启动
-├─ 启动matenOS.bat       一键启动
+├─ 启动.bat             一键编译并启动 QEMU
 └─ build/               构建产物
 ```
 
@@ -686,7 +733,7 @@ screendump C:/path/screen.ppm
 
 **串口停在 video 初始化**
 
-VBE 模式设置失败。确认 QEMU 使用 `-vga std` 和至少 32 MB 内存。当前图形初始化只接受 32 bpp；如果 bpp 不是 32，`gfx_ready` 为 0，内核会停机。
+标准 VBE 初始化失败，或者没有找到 640×480 的 16/24/32 bpp 线性帧缓冲模式。确认使用 BIOS/CSM 启动、显卡支持 VBE 2.0+，QEMU 使用 `-vga std` 和至少 32 MB 内存。找不到模式时引导扇区会显示 `video error`。
 
 **能进桌面但鼠标不动**
 
@@ -696,19 +743,18 @@ QEMU 没有抓取鼠标。点击画面，或检查 PS/2 鼠标初始化是否成
 
 检查 `-fno-leading-underscore` 是否生效，以及 `entry.S`/`isr.S` 是否参与链接。
 
-**ISO 启动不了**
+**软盘镜像启动不了**
 
-当前 ISO 使用 El Torito 软盘仿真，依赖 BIOS/CSM。纯 UEFI 固件不会识别。
+当前只提供 1.44 MB 软盘镜像和可选的 4 MB ATA 数据盘，依赖传统 BIOS/CSM；纯 UEFI 固件不会识别。QEMU 需要 `-boot a -fda build\matenos.img`；要保留 SYSTEM 文件时再加 `-hda build\matenos-data.img`。
 
 ## 十二、已知限制
 
-- 仅支持传统 BIOS/CSM，不支持纯 UEFI
-- 仅支持 QEMU/Bochs VBE dispi，未适配 VMware SVGA 或真实显卡的 VBE 路径
-- 文件系统和 DISC 卷都在 RAM，重启丢失
+- 仅支持传统 BIOS/CSM，不支持纯 UEFI；需要支持 VBE 2.0+ 的显卡和老式 1.44 MB 软盘/软驱接口
+- `SYSTEM` 卷通过 ATA PIO 保存到 `build\matenos-data.img`；`DISC` 卷仍在 RAM，重启后恢复初始内容
 - 没有 ATAPI/ISO9660 驱动，不能读写真实光盘
 - 没有分页、用户态、多任务、SMP
-- 没有网络栈，不能做 NTP/DHCP/DNS
-- GUI 是单窗口模态，不支持多窗口拖动和层叠
+- 网络支持 RTL8139、ARP、ICMP、UDP/SNTP、DNS、单连接 TCP 和 HTTP/1.0 GET；没有 DHCP、HTTPS、TCP 重传/拥塞控制和多连接
+- GUI 是单窗口模态，不支持多窗口层叠和最小化；任务栏只是快捷启动 + 时间 + 关机按钮
 - 记事本光标固定在末尾，不支持方向键和任意插入
 - 画图没有保存/打开图片功能
 - 计算器只有 32 位整数，没有小数和括号
@@ -718,10 +764,10 @@ QEMU 没有抓取鼠标。点击画面，或检查 PS/2 鼠标初始化是否成
 
 如果继续开发，优先级建议如下：
 
-1. **持久化文件系统**：接 ATA PIO 或 virtio-blk，把 RAM 文件系统换成块设备
-2. **网络栈**：RTL8139 + ARP/IP/UDP/DHCP/DNS，为 NTP 对时做准备
+1. **文件系统增强**：多扇区传输、目录层级、`DISC` 持久化或真实 ATAPI 光盘
+2. **网络栈补全**：在现有 RTL8139 + ARP/ICMP/UDP/SNTP/DNS/TCP 上补 DHCP、TCP 重传与多连接、HTTP 重定向和 HTTPS 之外的更多内容
 3. **UEFI 启动**：GOP 帧缓冲 + UEFI 文件协议，逐步摆脱 BIOS
-4. **多窗口 GUI**：窗口结构体、Z 序、拖动、最小化
+4. **多窗口 GUI**：窗口结构体、Z 序、层叠、最小化（当前只有单窗口 + 任务栏）
 5. **分页和用户态**：建立虚拟内存，把应用放到 ring 3
 6. **更好的编辑器**：方向键、插入/删除、文件另存为
 7. **画图保存**：把画布编码成简单位图写入文件系统
@@ -730,7 +776,7 @@ QEMU 没有抓取鼠标。点击画面，或检查 PS/2 鼠标初始化是否成
 
 matenOS 的代码量不大，但它把“固件 → 引导 → 保护模式 → 中断 → 驱动 → 图形 → 应用”这条链路完整地走了一遍。它没有隐藏任何一层：磁盘读取是手写的 CHS 循环，GDT 是手写的描述符，中断入口是汇编 stub，文件系统是手写的数组管理，机器码工作室甚至实现了自己的 x86 子集解释器。
 
-这类项目的价值不在于功能数量，而在于每一行代码都能对应到真实硬件行为。你可以从 `boot.asm` 开始，沿着 `0x7C00 → 0x10000 → kmain → gui_run` 一路读下去，看到一台机器是如何从加电变成一个有鼠标、有窗口、能画画和玩游戏的小系统的。
+这类项目的价值不在于功能数量，而在于每一行代码都能对应到真实硬件行为。你可以从 `boot.asm` 开始，沿着 `0x7C00 → 0x20000 → kmain → gui_run` 一路读下去，看到一台机器是如何从加电变成一个有鼠标、有窗口、能画画和玩游戏的小系统的。
 
 如果只想快速体验，双击 `启动.bat`；如果想研究实现，从 `boot/boot.asm` 和 `kernel/kmain.c` 开始读。两者之间，就是这个项目全部的故事。
 
