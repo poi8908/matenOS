@@ -20,6 +20,9 @@ void gfx_vline(int x, int y, int height, uint32_t color);
 void gfx_char(int x, int y, char c, uint32_t color, int scale);
 void gfx_text(int x, int y, const char *text, uint32_t color, int scale);
 int  gfx_text_width(const char *text, int scale);
+int  gfx_fb_width(void);
+int  gfx_fb_height(void);
+int  gfx_fb_scale(void);
 void gfx_blit(void);
 
 #endif

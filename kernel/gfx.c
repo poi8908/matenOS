@@ -205,6 +205,21 @@ void gfx_text(int x, int y, const char *text, uint32_t color, int scale)
     }
 }
 
+int gfx_fb_width(void)
+{
+    return fb_width;
+}
+
+int gfx_fb_height(void)
+{
+    return fb_height;
+}
+
+int gfx_fb_scale(void)
+{
+    return fb_scale;
+}
+
 int gfx_text_width(const char *text, int scale)
 {
     if (zh_language) {

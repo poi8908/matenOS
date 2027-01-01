@@ -12,6 +12,7 @@
 
 static fs_file files[FS_VOLUMES][FS_MAX_FILES];
 static int counts[FS_VOLUMES];
+static int persistent;
 static const char *volume_names[FS_VOLUMES] = {
     "SYSTEM",
     "DISC"
@@ -270,6 +271,7 @@ void fs_init(void)
 
     counts[0] = 0;
     counts[1] = 0;
+    persistent = 0;
 
     serial_write("fs: ");
     if (!ata_available()) {
@@ -281,6 +283,7 @@ void fs_init(void)
 
     loaded = fs_load_system();
     if (loaded > 0) {
+        persistent = 1;
         add_disc_default();
         serial_write("fs: SYSTEM restored from ATA disk\n");
         return;
@@ -300,10 +303,17 @@ void fs_init(void)
     counts[0] = 0;
     counts[1] = 0;
     add_defaults();
-    if (fs_sync_system())
+    if (fs_sync_system()) {
+        persistent = 1;
         serial_write("fs: SYSTEM created on ATA disk\n");
-    else
+    } else {
         serial_write("fs: SYSTEM save failed\n");
+    }
+}
+
+int fs_persistent(void)
+{
+    return persistent;
 }
 
 const char *fs_volume_name(int volume)

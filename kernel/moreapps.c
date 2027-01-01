@@ -1,4 +1,5 @@
 #include "moreapps.h"
+#include "fs.h"
 #include "gfx.h"
 #include "string.h"
 #include "timer.h"
@@ -13,10 +14,12 @@
 #define C_BLACK 0x00000000
 #define C_PANEL 0x00E8EEF4
 
-/* app ids must match the enum in gui.c: 13..24 */
+/* app ids must match the enum in gui.c: 13..23.
+ * APP_ASCII was removed; keeping the remaining ids contiguous is essential
+ * because gui.c dispatches these apps by their numeric id. */
 enum {
-    M_CALENDAR = 13, M_TODO, M_ASCII, M_COLORS, M_FONTS,
-    M_CONVERT, M_DICE, M_COIN, M_RANDOM, M_INFO, M_STOPWATCH
+    M_CALENDAR = 13, M_TODO, M_COLORS, M_FONTS,
+    M_CONVERT, M_DICE, M_COIN, M_RANDOM, M_INFO, M_STOPWATCH, M_SYSINFO
 };
 
 static int todo_done[5];
@@ -77,6 +80,18 @@ static void header(int x, int y, const char *text)
     gfx_text(x + 6, y + 6, text, C_MUTED, 1);
 }
 
+static void append(char *out, const char *text)
+{
+    strcpy(out + strlen(out), text);
+}
+
+static void append_num(char *out, int value)
+{
+    char number[12];
+    num(number, value);
+    append(out, number);
+}
+
 void more_init(int app)
 {
     if (app == M_DICE) {
@@ -131,7 +146,7 @@ static void draw_clock_like(int x, int y, const char *label, uint32_t ticks)
 
 void more_draw(int app, int x, int y, int w, int h)
 {
-    char text[24];
+    char text[64];
     int i;
 
     switch (app) {
@@ -153,23 +168,10 @@ void more_draw(int app, int x, int y, int w, int h)
             gfx_text(x + 42, y + 46 + i * 44, todo_done[i] ? "[x]" : "[ ]", C_GREEN, 2);
             gfx_text(x + 94, y + 46 + i * 44, "task", C_TEXT, 2);
             if (i == 0) gfx_text(x + 190, y + 46 + i * 44, "write a tiny OS", C_TEXT, 2);
-            if (i == 1) gfx_text(x + 190, y + 46 + i * 44, "add 22 programs", C_TEXT, 2);
+            if (i == 1) gfx_text(x + 190, y + 46 + i * 44, "add 23 programs", C_TEXT, 2);
             if (i == 2) gfx_text(x + 190, y + 46 + i * 44, "test mouse", C_TEXT, 2);
             if (i == 3) gfx_text(x + 190, y + 46 + i * 44, "read license", C_TEXT, 2);
             if (i == 4) gfx_text(x + 190, y + 46 + i * 44, "ship it", C_TEXT, 2);
-        }
-        break;
-    case M_ASCII:
-        header(x, y, "ASCII table 32..127");
-        for (i = 0; i < 96; i++) {
-            int col = i % 8;
-            int row = i / 8;
-            int code = 32 + i;
-            text[0] = (char)code;
-            text[1] = 0;
-            gfx_text(x + 20 + col * 64, y + 32 + row * 34, text, C_TEXT, 2);
-            num(text, code);
-            gfx_text(x + 20 + col * 64, y + 52 + row * 34, text, C_MUTED, 1);
         }
         break;
     case M_COLORS:
@@ -241,16 +243,30 @@ void more_draw(int app, int x, int y, int w, int h)
         gfx_fill(x + 150, y + 240, 200, 44, C_BLUE);
         gfx_text(x + 190, y + 252, "Again", C_WHITE, 2);
         break;
-    case M_INFO:
+    case M_SYSINFO:
         header(x, y, "system info");
-        gfx_text(x + 20, y + 46, "resolution: 1280x960", C_TEXT, 1);
-        gfx_text(x + 20, y + 66, "logical UI: 640x480 (2x)", C_TEXT, 1);
+        strcpy(text, "resolution: ");
+        append_num(text, gfx_fb_width());
+        append(text, "x");
+        append_num(text, gfx_fb_height());
+        gfx_text(x + 20, y + 46, text, C_TEXT, 1);
+        strcpy(text, "logical UI: ");
+        append_num(text, gfx_width);
+        append(text, "x");
+        append_num(text, gfx_height);
+        append(text, " (");
+        append_num(text, gfx_fb_scale());
+        append(text, "x)");
+        gfx_text(x + 20, y + 66, text, C_TEXT, 1);
         gfx_text(x + 20, y + 86, "timer: PIT 100 Hz", C_TEXT, 1);
         num(text, (int)(timer_ticks() / 100));
         gfx_text(x + 20, y + 106, "uptime seconds:", C_TEXT, 1);
         gfx_text(x + 180, y + 106, text, C_GREEN, 1);
         gfx_text(x + 20, y + 126, "kernel: C + NASM, 32-bit", C_TEXT, 1);
-        gfx_text(x + 20, y + 146, "filesystem: RAM only", C_TEXT, 1);
+        strcpy(text, "filesystem: ");
+        append(text, fs_persistent() ? "ATA PIO (SYSTEM persistent)"
+                                      : "RAM only (no ATA)");
+        gfx_text(x + 20, y + 146, text, C_TEXT, 1);
         gfx_text(x + 20, y + 166, "apps: see desktop pages", C_TEXT, 1);
         break;
     case M_STOPWATCH:

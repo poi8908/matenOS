@@ -18,10 +18,10 @@
 #define A_TTT      2
 #define A_MEMORY   13
 #define A_2048     14
-#define A_PONG     15
-#define A_BREAK    16
-#define A_LIFE     20
-#define A_MAZE     22
+#define A_BREAK    15
+#define A_PONG     30
+#define A_LIFE     19
+#define A_MAZE     21
 
 static uint32_t seed = 0x2468ACE;
 

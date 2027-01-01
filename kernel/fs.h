@@ -15,6 +15,7 @@ typedef struct {
 } fs_file;
 
 void fs_init(void);
+int fs_persistent(void);
 const char *fs_volume_name(int volume);
 int fs_count(int volume);
 fs_file *fs_at(int volume, int index);

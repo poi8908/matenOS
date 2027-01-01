@@ -92,6 +92,7 @@ enum {
     APP_RANDOM,
     APP_INFO,
     APP_STOPWATCH,
+    APP_SYSINFO,
     APP_COUNT
 };
 
@@ -99,14 +100,14 @@ static const char *app_titles[APP_COUNT] = {
     "", "Calculator", "Tic-Tac-Toe", "Timer", "Paint", "Notepad", "Files",
     "Machine Code", "Minesweeper", "Snake", "Settings", "Solitaire", "Spider",
     "Memory", "2048", "Breakout", "Fonts", "Convert",
-    "Dice", "Life", "Random", "Maze", "Stopwatch"
+    "Dice", "Life", "Random", "Maze", "Stopwatch", "System Info"
 };
 
 static const char *app_titles_zh[APP_COUNT] = {
     "", "Calculator", "Tic-Tac-Toe", "Timer", "Paint", "Notepad", "Files",
     "Machine Code", "Minesweeper", "Snake", "Settings", "Solitaire", "Spider",
     "Memory", "2048", "Breakout", "Fonts", "Convert",
-    "Dice", "Life", "Random", "Maze", "Stopwatch"
+    "Dice", "Life", "Random", "Maze", "Stopwatch", "System Info"
 };
 
 static int active_app;
@@ -819,30 +820,30 @@ static void draw_files(void)
 /* desktop / window                                                    */
 /* ------------------------------------------------------------------ */
 
-static const char *icon_labels[22] = {
+static const char *icon_labels[23] = {
     "Calc", "Timer", "Paint", "Notes", "Files", "Code",
     "Mines", "Snake", "Settings", "Solitaire", "Spider", "TicTacToe",
     "Memory", "2048", "Breakout", "Fonts", "Convert",
-    "Dice", "Life", "Random", "Maze", "Stopwatch"
+    "Dice", "Life", "Random", "Maze", "Stopwatch", "Info"
 };
 
-static const char *icon_labels_zh[22] = {
+static const char *icon_labels_zh[23] = {
     "Calc", "Timer", "Paint", "Notes", "Files", "Code",
     "Mines", "Snake", "Settings", "Solitaire", "Spider", "TicTacToe",
     "Memory", "2048", "Breakout", "Fonts", "Convert",
-    "Dice", "Life", "Random", "Maze", "Stopwatch"
+    "Dice", "Life", "Random", "Maze", "Stopwatch", "Info"
 };
 
-static const int icon_art[22] = {
+static const int icon_art[23] = {
     0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
-    13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+    13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
 };
 
-static const int icon_apps[22] = {
+static const int icon_apps[23] = {
     APP_CALC, APP_TIMER, APP_PAINT, APP_NOTE, APP_FILES, APP_PROG,
     APP_MINES, APP_SNAKE, APP_SETTINGS, APP_SOLITAIRE, APP_SPIDER, APP_CLOCK,
     APP_CALENDAR, APP_TODO, APP_COLORS, APP_FONTS, APP_CONVERT,
-    APP_DICE, APP_COIN, APP_RANDOM, APP_INFO, APP_STOPWATCH
+    APP_DICE, APP_COIN, APP_RANDOM, APP_INFO, APP_STOPWATCH, APP_SYSINFO
 };
 
 static int desktop_page;
@@ -968,8 +969,8 @@ static void draw_desktop(void)
     {
         int start = desktop_page * 12;
         int end = start + 12;
-        if (end > 22)
-            end = 22;
+        if (end > 23)
+            end = 23;
         for (i = start; i < end; i++)
             draw_icon(i);
     }
@@ -1365,7 +1366,7 @@ static void draw_window(void)
         solitaire_draw(CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
     else if (active_app == APP_SPIDER)
         spider_draw(CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
-    else if (active_app >= APP_CALENDAR && active_app <= APP_STOPWATCH) {
+    else if (active_app >= APP_CALENDAR && active_app <= APP_SYSINFO) {
         if (arcade_app(active_app))
             arcade_draw(active_app, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
         else
@@ -1440,7 +1441,7 @@ static void open_app(int app)
         solitaire_init();
     if (app == APP_SPIDER)
         spider_init();
-    if (app >= APP_CALENDAR && app <= APP_STOPWATCH) {
+    if (app >= APP_CALENDAR && app <= APP_SYSINFO) {
         if (arcade_app(app))
             arcade_init(app);
         else
@@ -1474,8 +1475,8 @@ static void handle_click(int x, int y)
         {
             int start = desktop_page * 12;
             int end = start + 12;
-            if (end > 22)
-                end = 22;
+            if (end > 23)
+                end = 23;
             for (i = start; i < end; i++) {
                 int ix;
                 int iy;
@@ -1618,7 +1619,7 @@ static void handle_click(int x, int y)
         solitaire_click(x, y, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
     } else if (active_app == APP_SPIDER) {
         spider_click(x, y, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
-    } else if (active_app >= APP_CALENDAR && active_app <= APP_STOPWATCH) {
+    } else if (active_app >= APP_CALENDAR && active_app <= APP_SYSINFO) {
         if (arcade_app(active_app))
             arcade_click(active_app, x, y, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H);
         else
@@ -1684,7 +1685,7 @@ static void handle_key(int key)
         solitaire_key(key);
     } else if (active_app == APP_SPIDER) {
         spider_key(key);
-    } else if (active_app >= APP_CALENDAR && active_app <= APP_STOPWATCH) {
+    } else if (active_app >= APP_CALENDAR && active_app <= APP_SYSINFO) {
         if (arcade_app(active_app))
             arcade_key(active_app, key);
         else
