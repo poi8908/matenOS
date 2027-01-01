@@ -7,6 +7,8 @@
 #include "arcade.h"
 #include "zh.h"
 #include "io.h"
+#include "net.h"
+#include "power.h"
 
 static int language;
 #include "keyboard.h"
@@ -19,8 +21,17 @@ static int language;
 #define SCREEN_H 480
 
 #define TOPBAR_H 30
-#define WIN_X 40
-#define WIN_Y 52
+#define TASKBAR_H 44
+#define TASKBAR_POWER_X (SCREEN_W - 164)
+#define TASKBAR_POWER_Y (SCREEN_H - TASKBAR_H + 6)
+static int win_x = 40;
+static int win_y = 44;
+static int dragging;
+static int drag_dx;
+static int drag_dy;
+
+#define WIN_X win_x
+#define WIN_Y win_y
 #define WIN_W 560
 #define WIN_H 388
 #define CONTENT_X (WIN_X + 12)
@@ -73,7 +84,6 @@ enum {
     APP_SPIDER,
     APP_CALENDAR,
     APP_TODO,
-    APP_ASCII,
     APP_COLORS,
     APP_FONTS,
     APP_CONVERT,
@@ -88,14 +98,14 @@ enum {
 static const char *app_titles[APP_COUNT] = {
     "", "Calculator", "Tic-Tac-Toe", "Timer", "Paint", "Notepad", "Files",
     "Machine Code", "Minesweeper", "Snake", "Settings", "Solitaire", "Spider",
-    "Memory", "2048", "Pong", "Breakout", "Fonts", "Convert",
+    "Memory", "2048", "Breakout", "Fonts", "Convert",
     "Dice", "Life", "Random", "Maze", "Stopwatch"
 };
 
 static const char *app_titles_zh[APP_COUNT] = {
     "", "Calculator", "Tic-Tac-Toe", "Timer", "Paint", "Notepad", "Files",
     "Machine Code", "Minesweeper", "Snake", "Settings", "Solitaire", "Spider",
-    "Memory", "2048", "Pong", "Breakout", "Fonts", "Convert",
+    "Memory", "2048", "Breakout", "Fonts", "Convert",
     "Dice", "Life", "Random", "Maze", "Stopwatch"
 };
 
@@ -161,90 +171,6 @@ static void fill_circle(int cx, int cy, int radius, uint32_t color)
                 gfx_pixel(cx + x, cy + y, color);
         }
     }
-}
-
-/* ------------------------------------------------------------------ */
-/* RTC                                                                 */
-/* ------------------------------------------------------------------ */
-
-static uint8_t cmos_read(uint8_t reg)
-{
-    outb(0x70, reg);
-    return inb(0x71);
-}
-
-static uint8_t bcd_to_bin(uint8_t value)
-{
-    return (uint8_t)((value & 0x0F) + ((value >> 4) * 10));
-}
-
-static void rtc_read(int *hour, int *minute, int *second,
-                     int *day, int *month, int *year)
-{
-    uint8_t sec;
-    uint8_t min;
-    uint8_t hr;
-    uint8_t dy;
-    uint8_t mo;
-    uint8_t yr;
-    uint8_t status;
-    int tries;
-
-    for (tries = 0; tries < 100000; tries++) {
-        if (!(cmos_read(0x0A) & 0x80))
-            break;
-    }
-
-    sec = cmos_read(0x00);
-    min = cmos_read(0x02);
-    hr = cmos_read(0x04);
-    dy = cmos_read(0x07);
-    mo = cmos_read(0x08);
-    yr = cmos_read(0x09);
-    status = cmos_read(0x0B);
-
-    if (!(status & 0x04)) {
-        sec = bcd_to_bin(sec);
-        min = bcd_to_bin(min);
-        dy = bcd_to_bin(dy);
-        mo = bcd_to_bin(mo);
-        yr = bcd_to_bin(yr);
-
-        {
-            uint8_t pm = (uint8_t)(hr & 0x80);
-            hr = bcd_to_bin((uint8_t)(hr & 0x7F));
-            if (!(status & 0x02)) {
-                if (pm && hr < 12)
-                    hr = (uint8_t)(hr + 12);
-                if (!pm && hr == 12)
-                    hr = 0;
-            }
-        }
-    } else if (!(status & 0x02)) {
-        uint8_t pm = (uint8_t)(hr & 0x80);
-        hr &= 0x7F;
-        if (pm && hr < 12)
-            hr = (uint8_t)(hr + 12);
-        if (!pm && hr == 12)
-            hr = 0;
-    }
-
-    if (sec > 59 || min > 59 || hr > 23 || mo == 0 || mo > 12 || dy == 0 || dy > 31) {
-        uint32_t ticks = timer_ticks() / 100;
-        sec = (uint8_t)(ticks % 60);
-        min = (uint8_t)((ticks / 60) % 60);
-        hr = (uint8_t)((ticks / 3600) % 24);
-        dy = 1;
-        mo = 1;
-        yr = 26;
-    }
-
-    *second = sec;
-    *minute = min;
-    *hour = hr;
-    *day = dy;
-    *month = mo;
-    *year = 2000 + yr;
 }
 
 /* ------------------------------------------------------------------ */
@@ -395,70 +321,6 @@ static void draw_calculator(void)
             gfx_text(x + (128 - label_width) / 2, y + 14, label, C_WHITE, 2);
         }
     }
-}
-
-/* ------------------------------------------------------------------ */
-/* clock                                                               */
-/* ------------------------------------------------------------------ */
-
-static void clock_string(char *buffer)
-{
-    int hour;
-    int minute;
-    int second;
-    int day;
-    int month;
-    int year;
-
-    rtc_read(&hour, &minute, &second, &day, &month, &year);
-    two_digits(buffer + 0, hour);
-    buffer[2] = ':';
-    two_digits(buffer + 3, minute);
-    buffer[5] = ':';
-    two_digits(buffer + 6, second);
-    buffer[8] = 0;
-}
-
-static void date_string(char *buffer)
-{
-    int hour;
-    int minute;
-    int second;
-    int day;
-    int month;
-    int year;
-
-    rtc_read(&hour, &minute, &second, &day, &month, &year);
-    buffer[0] = (char)('0' + (year / 1000) % 10);
-    buffer[1] = (char)('0' + (year / 100) % 10);
-    buffer[2] = (char)('0' + (year / 10) % 10);
-    buffer[3] = (char)('0' + year % 10);
-    buffer[4] = '-';
-    two_digits(buffer + 5, month);
-    buffer[7] = '-';
-    two_digits(buffer + 8, day);
-    buffer[10] = 0;
-}
-
-static void draw_clock(void)
-{
-    char time[9];
-    char date[11];
-    char uptime[32];
-    uint32_t seconds = timer_ticks() / 100;
-
-    clock_string(time);
-    date_string(date);
-
-    text_center(CONTENT_Y + 60, time, C_TEXT, 6);
-    text_center(CONTENT_Y + 140, date, C_MUTED, 2);
-
-    strcpy(uptime, "uptime ");
-    int_to_str((int)(seconds / 60), uptime + strlen(uptime));
-    strcpy(uptime + strlen(uptime), " min ");
-    int_to_str((int)(seconds % 60), uptime + strlen(uptime));
-    strcpy(uptime + strlen(uptime), " sec");
-    text_center(CONTENT_Y + 200, uptime, C_BLUE, 2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -916,7 +778,7 @@ static void draw_files(void)
     int i;
     int x = CONTENT_X;
     int y = CONTENT_Y;
-    const char *volumes[2] = { "SYSTEM", "DISK" };
+    const char *volumes[2] = { "SYSTEM", "DISC" };
     const char *labels[4] = { "Open", "New", "Delete", "Move >" };
     int count = fs_count(files_volume);
 
@@ -925,8 +787,6 @@ static void draw_files(void)
         gfx_fill(x + i * 140, y, 130, 34, color);
         gfx_text(x + i * 140 + 24, y + 9, volumes[i], C_WHITE, 2);
     }
-    gfx_text(x + 300, y + 9, fs_volume_name(files_volume), C_MUTED, 2);
-    gfx_text(x + 300, y + 9, fs_volume_name(files_volume), C_MUTED, 2);
 
     gfx_fill(x, y + 44, CONTENT_W, 200, C_WHITE);
     gfx_rect(x, y + 44, CONTENT_W, 200, C_MUTED);
@@ -1096,14 +956,14 @@ static void draw_icon(int slot)
 static void draw_desktop(void)
 {
     int i;
+    int nav_y = SCREEN_H - TASKBAR_H - 32;
 
     gfx_clear(theme_bg[theme_index]);
-    for (i = 0; i < 12; i++)
-        gfx_fill(0, 150 + i * 24, SCREEN_W, 1, C_DESKTOP2);
+    for (i = 0; i < 13; i++)
+        gfx_fill(0, 140 + i * 24, SCREEN_W, 1, C_DESKTOP2);
 
-    gfx_fill(0, 0, SCREEN_W, TOPBAR_H, theme_panel[theme_index]);
-    gfx_text(12, 7, "matenOS", C_GREEN, 2);
-    gfx_text(130, 10, "graphical shell", C_MUTED, 1);
+    gfx_text(12, 10, "matenOS", C_GREEN, 2);
+    gfx_text(130, 13, "graphical shell", C_MUTED, 1);
 
     {
         int start = desktop_page * 12;
@@ -1114,15 +974,145 @@ static void draw_desktop(void)
             draw_icon(i);
     }
 
-    gfx_fill(20, SCREEN_H - 72, 60, 30, C_BLUE);
-    gfx_text(34, SCREEN_H - 64, "<", C_WHITE, 3);
-    gfx_fill(SCREEN_W - 80, SCREEN_H - 72, 60, 30, C_BLUE);
-    gfx_text(SCREEN_W - 62, SCREEN_H - 64, ">", C_WHITE, 3);
-    gfx_fill(SCREEN_W - 150, 4, 132, 22, C_TITLE);
-    gfx_text(SCREEN_W - 142, 10, desktop_page ? "PAGE 1 <" : "PAGE 2 >", C_WHITE, 1);
-    text_center(SCREEN_H - 52, desktop_page ? "Page 2/2  [ ] switch" : "Page 1/2  [ ] switch", C_GREEN, 1);
-    gfx_text(18, SCREEN_H - 22, "Click an icon to open an app. ESC closes the window.", C_MUTED, 1);
+    /* page switcher sits just above the taskbar */
+    gfx_fill(20, nav_y, 48, 26, C_BLUE);
+    gfx_text(34, nav_y + 5, "<", C_WHITE, 2);
+    gfx_fill(SCREEN_W - 68, nav_y, 48, 26, C_BLUE);
+    gfx_text(SCREEN_W - 54, nav_y + 5, ">", C_WHITE, 2);
+    text_center(nav_y + 8, desktop_page ? "Page 2/2  [ ] switch"
+                                       : "Page 1/2  [ ] switch", C_GREEN, 1);
 }
+
+/* ------------------------------------------------------------------ */
+/* taskbar                                                             */
+/* ------------------------------------------------------------------ */
+
+static void open_app(int app);
+
+static void format_clock(char *out)
+{
+    uint32_t epoch = net_time_epoch();
+    int seconds;
+    int hours;
+    int minutes;
+
+    if (epoch == 0) {
+        strcpy(out, "--:--");
+        return;
+    }
+    seconds = (int)((epoch + 8 * 3600) % 86400);
+    hours = seconds / 3600;
+    minutes = (seconds % 3600) / 60;
+    out[0] = (char)('0' + hours / 10);
+    out[1] = (char)('0' + hours % 10);
+    out[2] = ':';
+    out[3] = (char)('0' + minutes / 10);
+    out[4] = (char)('0' + minutes % 10);
+    out[5] = 0;
+}
+
+static const int taskbar_apps[6] = {
+    APP_CALC, APP_FILES, APP_NOTE, APP_PAINT, APP_SETTINGS, APP_PROG
+};
+
+/* small 16x16 glyphs so the taskbar does not look like a row of letters */
+static void draw_taskbar_icon(int app, int bx, int by, int active)
+{
+    uint32_t bg = active ? theme_accent[theme_index] : C_PANEL2;
+
+    gfx_fill(bx, by, 32, 32, bg);
+    gfx_rect(bx, by, 32, 32, active ? C_WHITE : C_PANEL);
+
+    if (app == APP_CALC) {
+        gfx_fill(bx + 9, by + 6, 14, 20, C_WHITE);
+        gfx_fill(bx + 11, by + 8, 10, 5, C_GREEN);
+        gfx_fill(bx + 11, by + 16, 2, 2, C_TITLE);
+        gfx_fill(bx + 15, by + 16, 2, 2, C_TITLE);
+        gfx_fill(bx + 19, by + 16, 2, 2, C_TITLE);
+        gfx_fill(bx + 11, by + 20, 2, 2, C_TITLE);
+        gfx_fill(bx + 15, by + 20, 2, 2, C_TITLE);
+        gfx_fill(bx + 19, by + 20, 2, 2, C_TITLE);
+    } else if (app == APP_FILES) {
+        gfx_fill(bx + 7, by + 9, 8, 4, C_YELLOW);
+        gfx_fill(bx + 7, by + 12, 18, 12, C_YELLOW);
+        gfx_fill(bx + 10, by + 16, 12, 2, C_TITLE2);
+    } else if (app == APP_NOTE) {
+        gfx_fill(bx + 10, by + 7, 12, 18, C_WHITE);
+        gfx_fill(bx + 12, by + 11, 8, 1, C_MUTED);
+        gfx_fill(bx + 12, by + 14, 8, 1, C_MUTED);
+        gfx_fill(bx + 12, by + 17, 8, 1, C_MUTED);
+    } else if (app == APP_PAINT) {
+        gfx_fill(bx + 8, by + 8, 16, 16, C_WHITE);
+        gfx_fill(bx + 10, by + 10, 5, 5, C_RED);
+        gfx_fill(bx + 17, by + 10, 5, 5, C_BLUE);
+        gfx_fill(bx + 10, by + 17, 5, 5, C_YELLOW);
+        gfx_fill(bx + 17, by + 17, 5, 5, C_GREEN);
+    } else if (app == APP_SETTINGS) {
+        gfx_fill(bx + 8, by + 13, 16, 6, C_GREY);
+        gfx_fill(bx + 13, by + 8, 6, 16, C_GREY);
+        gfx_fill(bx + 11, by + 11, 10, 10, C_GREY);
+        gfx_fill(bx + 13, by + 13, 6, 6, bg);
+    } else {
+        gfx_fill(bx + 8, by + 8, 16, 16, C_DARK);
+        gfx_text(bx + 9, by + 9, "01", C_GREEN, 2);
+    }
+
+    gfx_fill(bx + 10, by + 34, 12, 2,
+             active ? C_GREEN : C_MUTED);
+}
+
+static void draw_taskbar(void)
+{
+    int i;
+    char clock[8];
+
+    gfx_fill(0, SCREEN_H - TASKBAR_H, SCREEN_W, TASKBAR_H, C_PANEL);
+    gfx_fill(0, SCREEN_H - TASKBAR_H, SCREEN_W, 2, theme_accent[theme_index]);
+
+    gfx_fill(8, SCREEN_H - TASKBAR_H + 6, 48, 32,
+             desktop_page ? theme_accent[theme_index] : C_PANEL2);
+    gfx_fill(18, SCREEN_H - TASKBAR_H + 13, 8, 8, C_GREEN);
+    gfx_fill(30, SCREEN_H - TASKBAR_H + 13, 8, 8, C_GREEN);
+    gfx_fill(18, SCREEN_H - TASKBAR_H + 25, 8, 8, C_GREEN);
+    gfx_fill(30, SCREEN_H - TASKBAR_H + 25, 8, 8, C_GREEN);
+
+    for (i = 0; i < 6; i++)
+        draw_taskbar_icon(taskbar_apps[i], 182 + i * 46,
+                          SCREEN_H - TASKBAR_H + 8,
+                          taskbar_apps[i] == active_app);
+
+    gfx_fill(TASKBAR_POWER_X, TASKBAR_POWER_Y, 44, 32, C_RED);
+    gfx_rect(TASKBAR_POWER_X, TASKBAR_POWER_Y, 44, 32, C_WHITE);
+    gfx_text(TASKBAR_POWER_X + 10, TASKBAR_POWER_Y + 12, "OFF", C_WHITE, 1);
+
+    format_clock(clock);
+    gfx_text(SCREEN_W - 88, SCREEN_H - TASKBAR_H + 8, clock, C_WHITE, 2);
+}
+
+static int taskbar_click(int x, int y)
+{
+    int i;
+    if (y < SCREEN_H - TASKBAR_H)
+        return 0;
+    if (inside(x, y, 8, SCREEN_H - TASKBAR_H + 6, 48, 32)) {
+        desktop_page = desktop_page ? 0 : 1;
+        return 1;
+    }
+    for (i = 0; i < 6; i++) {
+        int bx = 182 + i * 46;
+        if (inside(x, y, bx, SCREEN_H - TASKBAR_H + 8, 32, 32)) {
+            open_app(taskbar_apps[i]);
+            return 1;
+        }
+    }
+    if (inside(x, y, TASKBAR_POWER_X, TASKBAR_POWER_Y, 44, 32)) {
+        power_shutdown();
+        return 1;
+    }
+    return 1;
+}
+
+static void draw_window(void);
 
 static int settings_page;
 
@@ -1325,8 +1315,8 @@ static void settings_click(int mx, int my)
 
 static int arcade_app(int app)
 {
-    return app == 2 || app == 13 || app == 14 || app == 15 ||
-           app == 16 || app == 20 || app == 22;
+    return app == APP_CLOCK || app == APP_CALENDAR || app == APP_TODO ||
+           app == APP_COLORS || app == APP_COIN || app == APP_INFO;
 }
 
 static void draw_window(void)
@@ -1416,6 +1406,7 @@ static void gui_draw(void)
     draw_desktop();
     if (active_app != APP_NONE)
         draw_window();
+    draw_taskbar();
     draw_cursor();
 }
 
@@ -1469,31 +1460,30 @@ static void close_app(void)
 static void handle_click(int x, int y)
 {
     int i;
+    int nav_y = SCREEN_H - TASKBAR_H - 32;
+
+    if (taskbar_click(x, y))
+        return;
 
     if (active_app == APP_NONE) {
-        if (inside(x, y, SCREEN_W - 150, 4, 132, 22)) {
+        if (inside(x, y, 20, nav_y, 48, 26) ||
+            inside(x, y, SCREEN_W - 68, nav_y, 48, 26)) {
             desktop_page = desktop_page ? 0 : 1;
             return;
         }
-        if (inside(x, y, 20, SCREEN_H - 72, 60, 30)) {
-            desktop_page = desktop_page ? 0 : 1;
-            return;
-        }
-        if (inside(x, y, SCREEN_W - 80, SCREEN_H - 72, 60, 30)) {
-            desktop_page = desktop_page ? 0 : 1;
-            return;
-        }
-        int start = desktop_page * 12;
-        int end = start + 12;
-        if (end > 22)
-            end = 22;
-        for (i = start; i < end; i++) {
-            int ix;
-            int iy;
-            icon_rect(i, &ix, &iy);
-            if (inside(x, y, ix, iy, 84, 74)) {
-                open_app(icon_apps[i]);
-                return;
+        {
+            int start = desktop_page * 12;
+            int end = start + 12;
+            if (end > 22)
+                end = 22;
+            for (i = start; i < end; i++) {
+                int ix;
+                int iy;
+                icon_rect(i, &ix, &iy);
+                if (inside(x, y, ix, iy, 84, 74)) {
+                    open_app(icon_apps[i]);
+                    return;
+                }
             }
         }
         return;
@@ -1501,6 +1491,12 @@ static void handle_click(int x, int y)
 
     if (inside(x, y, WIN_X + WIN_W - 34, WIN_Y + 8, 24, 20)) {
         close_app();
+        return;
+    }
+    if (inside(x, y, WIN_X, WIN_Y, WIN_W - 40, 34)) {
+        dragging = 1;
+        drag_dx = x - WIN_X;
+        drag_dy = y - WIN_Y;
         return;
     }
 
@@ -1705,7 +1701,13 @@ void gui_run(void)
 
     for (;;) {
         int key;
+        static uint32_t last_clock_second;
+        uint32_t clock_second = timer_ticks() / 100;
 
+        if (clock_second != last_clock_second) {
+            last_clock_second = clock_second;
+            dirty = 1;
+        }
         if (active_app == APP_TIMER && timer_running)
             dirty = 1;
         if (active_app == APP_SNAKE) {
@@ -1733,6 +1735,18 @@ void gui_run(void)
             }
         }
 
+        if (dragging && (mouse_buttons & 1)) {
+            win_x = mouse_x - drag_dx;
+            win_y = mouse_y - drag_dy;
+            if (win_x < 0) win_x = 0;
+            if (win_y < 0) win_y = 0;
+            if (win_x > SCREEN_W - WIN_W) win_x = SCREEN_W - WIN_W;
+            if (win_y > SCREEN_H - TASKBAR_H - WIN_H)
+                win_y = SCREEN_H - TASKBAR_H - WIN_H;
+            dirty = 1;
+        }
+        if (mouse_released)
+            dragging = 0;
         if (mouse_moved) {
             mouse_moved = 0;
             dirty = 1;

@@ -7,13 +7,30 @@ int gfx_ready;
 int gfx_width;
 int gfx_height;
 
-static volatile uint32_t *framebuffer;
-static int pitch_pixels;
+static volatile uint8_t *framebuffer;
+static int fb_bytes;
+static int fb_pitch;
 static int fb_width;
 static int fb_height;
 static int fb_scale = 1;
 static int fb_y_offset;
 static int fb_x_offset;
+
+static void fb_store(volatile uint8_t *ptr, uint32_t color)
+{
+    if (fb_bytes == 4) {
+        *(volatile uint32_t *)ptr = color;
+    } else if (fb_bytes == 3) {
+        ptr[0] = (uint8_t)(color & 0xFF);
+        ptr[1] = (uint8_t)((color >> 8) & 0xFF);
+        ptr[2] = (uint8_t)((color >> 16) & 0xFF);
+    } else {
+        uint16_t value = (uint16_t)(((color >> 8) & 0xF800) |
+                                    ((color >> 5) & 0x07E0) |
+                                    ((color >> 3) & 0x001F));
+        *(volatile uint16_t *)ptr = value;
+    }
+}
 
 void gfx_init(void)
 {
@@ -48,15 +65,16 @@ void gfx_init(void)
 
     serial_write("video: ");
     serial_write("VBE ");
-    if (bits != 32 || width == 0 || height == 0) {
+    if ((bits != 32 && bits != 24 && bits != 16) || width == 0 || height == 0) {
         serial_write("unsupported\n");
         return;
     }
 
-    framebuffer = (volatile uint32_t *)address;
-    pitch_pixels = pitch / 4;
-    if (pitch_pixels < width)
-        pitch_pixels = width;
+    fb_bytes = bits / 8;
+    fb_pitch = pitch;
+    if (fb_pitch < width * fb_bytes)
+        fb_pitch = width * fb_bytes;
+    framebuffer = (volatile uint8_t *)address;
     gfx_ready = 1;
 
     {
@@ -64,10 +82,15 @@ void gfx_init(void)
         int xx;
         for (yy = 0; yy < fb_height; yy++)
             for (xx = 0; xx < fb_width; xx++)
-                framebuffer[yy * pitch_pixels + xx] = 0x00101820;
+                fb_store(framebuffer + yy * fb_pitch + xx * fb_bytes, 0x00101820);
     }
 
-    serial_write("640x480x32 ready\n");
+    if (bits == 32)
+        serial_write("640x480x32 ready\n");
+    else if (bits == 24)
+        serial_write("640x480x24 ready\n");
+    else
+        serial_write("640x480x16 ready\n");
 }
 
 void gfx_clear(uint32_t color)
@@ -209,21 +232,32 @@ void gfx_blit(void)
             for (sx = 0; sx < gfx_width; sx++) {
                 uint32_t color = GFX_BACKBUFFER[sy * gfx_width + sx];
                 for (dy = 0; dy < fb_scale; dy++) {
-                    volatile uint32_t *dst =
-                        framebuffer + (sy * fb_scale + dy + fb_y_offset) * pitch_pixels + fb_x_offset + sx * fb_scale;
+                    volatile uint8_t *row = framebuffer +
+                        (sy * fb_scale + dy + fb_y_offset) * fb_pitch +
+                        fb_x_offset * fb_bytes;
                     for (dx = 0; dx < fb_scale; dx++)
-                        dst[dx] = color;
+                        fb_store(row + (sx * fb_scale + dx) * fb_bytes, color);
                 }
             }
         }
         return;
     }
 
-    count = gfx_width * 4;
-    for (y = 0; y < gfx_height; y++) {
-        memcpy((void *)(framebuffer + y * pitch_pixels),
-               (const void *)(GFX_BACKBUFFER + y * gfx_width),
-               (size_t)count);
+    if (fb_bytes == 4) {
+        count = gfx_width * 4;
+        for (y = 0; y < gfx_height; y++)
+            memcpy((void *)(framebuffer + y * fb_pitch),
+                   (const void *)(GFX_BACKBUFFER + y * gfx_width),
+                   (size_t)count);
+    } else {
+        int x;
+        for (y = 0; y < gfx_height; y++) {
+            volatile uint8_t *row = framebuffer + y * fb_pitch;
+            for (x = 0; x < gfx_width; x++) {
+                uint32_t color = GFX_BACKBUFFER[y * gfx_width + x];
+                fb_store(row + x * fb_bytes, color);
+            }
+        }
     }
 }
 
